@@ -4,7 +4,7 @@ import os
 
 from ufbx_validation.driver import Driver
 from ufbx_validation.indexer import IndexOptions, index_project
-from ufbx_validation.scheduler import process_project
+from ufbx_validation.scheduler import ProcessOptions, process_project
 from ufbx_validation.database import migrate
 from ufbx_validation.server import serve_http
 
@@ -26,7 +26,7 @@ def process(driver: Driver, args):
     if not args.no_reindex:
         do_index(driver)
 
-    driver.execute(process_project)
+    driver.execute(process_project, ProcessOptions(force=args.force))
 
 def main():
     parser = argparse.ArgumentParser()
@@ -46,6 +46,7 @@ def main():
     p.set_defaults(func=index)
 
     p = commands.add_parser("process", help="Process source files")
+    p.add_argument("--force", action="store_true", help="Reprocess files even if they already have results")
     p.set_defaults(func=process)
 
     args = parser.parse_args()

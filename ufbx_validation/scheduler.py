@@ -5,6 +5,11 @@ import os
 import asyncio
 
 processing = set()
+max_parallel = os.process_cpu_count() or 1
+
+@dataclass
+class ProcessOptions:
+    force: bool = False
 
 @dataclass
 class Case:
@@ -12,21 +17,26 @@ class Case:
     slug: str
     info: object
 
-def get_next_case(ctx: Context):
-    cursor = ctx.query(
-        """
-        SELECT path, slug, info
-        FROM source_file
-        WHERE result IS NULL
-        ORDER BY slug
-        """
-    )
+def get_cases(ctx: Context, options: ProcessOptions):
+    if options.force:
+        cursor = ctx.query(
+            """
+            SELECT path, slug, info
+            FROM source_file
+            ORDER BY slug
+            """
+        )
+    else:
+        cursor = ctx.query(
+            """
+            SELECT path, slug, info
+            FROM source_file
+            WHERE result IS NULL
+            ORDER BY slug
+            """
+        )
 
-    for path, slug, info in cursor:
-        if path in processing:
-            continue
-        return Case(path, slug, json.loads(info))
-    return None
+    return [Case(path, slug, json.loads(info)) for path, slug, info in cursor]
 
 async def process_case(ctx: Context, case: Case):
     try:
@@ -45,16 +55,17 @@ async def process_case(ctx: Context, case: Case):
     finally:
         processing.remove(case.path)
 
-async def process_project(ctx: Context):
-    max_parallel = os.process_cpu_count() or 1
+def try_submit_case(ctx: Context, case: Case) -> bool:
+    if case.path in processing:
+        return False
+    if len(processing) >= max_parallel:
+        return False
 
-    while True:
-        while len(processing) >= max_parallel:
+    processing.add(case.path)
+    ctx.spawn(process_case, case, name=case.slug)
+    return True
+
+async def process_project(ctx: Context, options: ProcessOptions):
+    for case in get_cases(ctx, options):
+        while not try_submit_case(ctx, case):
             await asyncio.sleep(0.1)
-
-        case = get_next_case(ctx)
-        if not case:
-            break
-
-        processing.add(case.path)
-        ctx.spawn(process_case, case, name=case.slug)
