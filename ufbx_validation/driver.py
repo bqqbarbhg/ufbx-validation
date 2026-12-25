@@ -115,7 +115,7 @@ class Context:
         self.children.append(future)
         return future
 
-    def query(self, sql: str, params) -> sqlite3.Cursor:
+    def query(self, sql: str, params = tuple()) -> sqlite3.Cursor:
         return self.driver.db.execute(sql, params)
 
     def transaction(self) -> sqlite3.Connection:

@@ -1,1 +1,2 @@
 ufbx>=0.0.13
+aiohttp

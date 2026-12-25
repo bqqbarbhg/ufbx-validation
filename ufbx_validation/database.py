@@ -11,8 +11,11 @@ CREATE TABLE source_file (
     slug TEXT NOT NULL UNIQUE,
     mtime INTEGER NOT NULL,
     size INTEGER NOT NULL,
-    info TEXT NOT NULL
+    info TEXT NOT NULL,
+    result TEXT
 ) STRICT;
+
+CREATE INDEX source_file_queue ON source_file (slug) WHERE result IS NULL;
 
 """
 
