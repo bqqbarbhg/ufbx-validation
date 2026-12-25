@@ -8,6 +8,7 @@ CREATE TABLE migrations (
 
 CREATE TABLE source_file (
     path TEXT NOT NULL PRIMARY KEY,
+    slug TEXT NOT NULL UNIQUE,
     mtime INTEGER NOT NULL,
     size INTEGER NOT NULL,
     info TEXT NOT NULL

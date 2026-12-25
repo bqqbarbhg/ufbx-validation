@@ -58,9 +58,9 @@ class Driver:
         os.makedirs(self.data_path, exist_ok=True)
         db_path = os.path.join(self.data_path, "ufbx_validation.db")
 
-        self.datasets = { k: Dataset(k, v) for k, v in config["dataset"].items() }
-        self.tools = { k: Tool(k, v) for k, v in config["tool"].items() }
-        self.stages = { k: Stage(k, v) for k, v in config["stage"].items() }
+        self.datasets = { k: Dataset(k, v) for k, v in config.get("dataset", {}).items() }
+        self.tools = { k: Tool(k, v) for k, v in config.get("tool", {}).items() }
+        self.stages = { k: Stage(k, v) for k, v in config.get("stage", {}).items() }
         self.db = sqlite3.connect(db_path, autocommit=True)
         self.thread_pool = ThreadPoolExecutor(thread_name_prefix="ufbx_validation")
 

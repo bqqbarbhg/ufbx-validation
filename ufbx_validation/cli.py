@@ -11,7 +11,7 @@ def serve(driver: Driver, args):
 
 def index(driver: Driver, args):
     print("Indexing project...")
-    results = driver.execute(index_project, IndexOptions(force=args.force))
+    results = driver.execute(index_project, IndexOptions(force=args.force, reset=args.reset))
     for name, info in results.items():
         print(f"  {name}: files={info.file_count}, errors={info.error_count}")
 
@@ -29,6 +29,7 @@ def main():
 
     p = commands.add_parser("index", help="Index source files")
     p.add_argument("--force", action="store_true", help="Reindex even unchanged files")
+    p.add_argument("--reset", action="store_true", help="Delete the existing index before indexing")
     p.set_defaults(func=index)
 
     p = commands.add_parser("run", help="Execute a single case")

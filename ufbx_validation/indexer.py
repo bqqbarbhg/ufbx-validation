@@ -2,10 +2,13 @@ from ufbx_validation.driver import Context
 from dataclasses import dataclass
 import os
 import json
+import itertools
+import re
 
 @dataclass
 class IndexOptions:
     force: bool = False
+    reset: bool = False
 
 def index_file_worker(ctx: Context, path: str, stat):
     import ufbx
@@ -21,6 +24,15 @@ def index_file_worker(ctx: Context, path: str, stat):
         "anim_count": len(scene.anim_stacks),
     }
     return info
+
+def to_slug(path: str, n: int):
+    base = os.path.splitext(os.path.basename(path))[0]
+    base = re.sub(r"([a-z])([A-Z])", r"\1-\2", base)
+    base = base.lower()
+    base = re.sub(r"[^a-z0-9]+", "-", base)
+    base = base.lstrip("-")[:24].rstrip("-") or "file"
+
+    return base if n == 0 else f"{base}-{n}"
 
 async def index_file(ctx: Context, path: str, options: IndexOptions):
     stat = os.stat(ctx.path_to_physical(path))
@@ -40,12 +52,46 @@ async def index_file(ctx: Context, path: str, options: IndexOptions):
 
     info_json = json.dumps(info)
     with ctx.transaction() as db:
+        prev_slug = db.execute(
+            """
+            SELECT slug
+            FROM source_file
+            WHERE path = ?1
+            """,
+            (path, )
+        ).fetchone()
+
+        slug = None
+        if prev_slug:
+            slug = prev_slug[0]
+
+        n = 0
+        while not slug:
+            maybe_slug = to_slug(path, n)
+
+            exists = db.execute(
+                """
+                SELECT 1
+                FROM source_file
+                WHERE slug = ?1
+                """,
+                (maybe_slug, )
+            ).fetchone()
+            if not exists:
+                slug = maybe_slug
+                break
+            n += 1
+
         db.execute(
             """
-            INSERT OR REPLACE INTO source_file (path, mtime, size, info)
-            VALUES (?1, ?2, ?3, ?4)
+            INSERT INTO source_file (path, slug, mtime, size, info)
+            VALUES (?1, ?2, ?3, ?4, ?5)
+            ON CONFLICT(path) DO UPDATE SET
+                mtime = excluded.mtime,
+                size = excluded.size,
+                info = excluded.info
             """,
-            (path, stat.st_mtime_ns, stat.st_size, info_json)
+            (path, slug, stat.st_mtime_ns, stat.st_size, info_json)
         )
 
 @dataclass
@@ -80,6 +126,10 @@ async def index_dataset(ctx: Context, name: str, options: IndexOptions) -> Index
     return IndexDatasetInfo(file_count=len(tasks), error_count=error_count)
 
 async def index_project(ctx: Context, options: IndexOptions) -> dict[str, IndexDatasetInfo]:
+    if options.reset:
+        with ctx.transaction() as db:
+            db.execute("DELETE FROM source_file")
+
     tasks = {
         name: ctx.spawn(index_dataset, name, options, name=name)
         for name in ctx.driver.datasets
