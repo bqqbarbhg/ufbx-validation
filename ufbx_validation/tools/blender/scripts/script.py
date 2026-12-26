@@ -7,6 +7,10 @@ import time
 import traceback
 from mathutils import Vector
 
+script_dir = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.normpath(os.path.join(script_dir, "..", "..", "..", "common")))
+import dcc_utility
+
 def step_import(step):
     path = step["input"]
     importer = step["importer"]
@@ -34,11 +38,9 @@ def step_import(step):
         "actions": len(bpy.data.actions),
     }
 
-def snapshot_bounds(scene, rotation):
+def snapshot_points(scene):
     depsgraph = bpy.context.evaluated_depsgraph_get()
-    view_rotation = rotation.transposed().to_4x4()
-    minimum = np.full(3, np.inf)
-    maximum = np.full(3, -np.inf)
+    points = []
 
     for obj in scene.objects:
         if obj.type != "MESH":
@@ -50,41 +52,53 @@ def snapshot_bounds(scene, rotation):
 
         coordinates = np.empty((len(vertices), 3), dtype=np.float32)
         vertices.foreach_get("co", coordinates.ravel())
-        transform = view_rotation @ evaluated_obj.matrix_world
-        projected = coordinates @ np.asarray(transform.to_3x3(), dtype=np.float32).T
-        offset = np.asarray(transform.translation)
-        minimum = np.minimum(minimum, projected.min(axis=0) + offset)
-        maximum = np.maximum(maximum, projected.max(axis=0) + offset)
+        transform = evaluated_obj.matrix_world
+        world = coordinates @ np.asarray(transform.to_3x3()).T
+        world += np.asarray(transform.translation)
+        points.append(world)
 
-    if not np.isfinite(minimum).all():
-        raise RuntimeError("Cannot snapshot a scene with no mesh vertices")
-
-    return Vector((minimum + maximum) * 0.5), Vector(maximum - minimum)
+    return np.concatenate(points) if points else np.empty((0, 3))
 
 def step_snapshot(step):
     scene = bpy.context.scene
-    direction = Vector((-1.5, 2.0, -1.5))
-    rotation = direction.to_track_quat("-Z", "Y").to_matrix()
-    center, size = snapshot_bounds(scene, rotation)
-    extent = max(size) or 1.0
+    fit = dcc_utility.fit_camera(snapshot_points(scene), dcc_utility.axes_z_up)
 
     camera_data = bpy.data.cameras.new("SnapshotCamera")
     camera = bpy.data.objects.new("SnapshotCamera", camera_data)
     scene.collection.objects.link(camera)
-    center.z += extent * 1.5
-    camera.location = rotation @ center
-    camera.rotation_euler = rotation.to_euler()
+    camera.location = Vector(fit.origin)
+    camera.rotation_euler = Vector(fit.direction).to_track_quat("-Z", "Y").to_euler()
     camera_data.type = "ORTHO"
-    camera_data.ortho_scale = (max(size.x, size.y) or extent) * 1.1
-    camera_data.clip_start = extent * 0.5
-    camera_data.clip_end = extent * 2.5
+    camera_data.ortho_scale = fit.extent
+    camera_data.clip_start = fit.near
+    camera_data.clip_end = fit.far
     scene.camera = camera
+
+    for obj in scene.objects:
+        if obj.type == "MESH":
+            color = dcc_utility.object_color(obj.name)
+            obj.color = (*color, 1.0)
 
     scene.render.engine = "BLENDER_WORKBENCH"
     scene.display.shading.light = "STUDIO"
-    scene.display.shading.color_type = "RANDOM"
-    scene.display.shading.show_shadows = True
-    scene.display.shading.show_cavity = True
+    scene.display.shading.color_type = "OBJECT"
+    scene.view_settings.view_transform = "Standard"
+    scene.display.shading.show_shadows = False
+    scene.display.shading.show_cavity = False
+    scene.display.shading.show_specular_highlight = False
+
+    direction = Vector(dcc_utility.light_direction(dcc_utility.axes_z_up))
+    studio = bpy.context.preferences.system
+    studio.use_studio_light_edit = True
+    for i, light in enumerate(studio.solid_lights):
+        light.use = i == 0
+
+    # Studio lights are in camera space
+    light = studio.solid_lights[0]
+    light.direction = camera.rotation_euler.to_matrix().transposed() @ -direction
+    light.diffuse_color = (1, 1, 1)
+    light.smooth = 0.0
+
     scene.render.resolution_x = 1024
     scene.render.resolution_y = 1024
     scene.render.resolution_percentage = 100
