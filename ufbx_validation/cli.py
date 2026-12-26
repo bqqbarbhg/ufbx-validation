@@ -26,6 +26,7 @@ def process(driver: Driver, args):
     if not args.no_reindex:
         do_index(driver)
 
+    print("Processing cases...")
     driver.execute(process_project, ProcessOptions(force=args.force))
 
 def main():

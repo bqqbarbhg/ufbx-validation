@@ -6,6 +6,7 @@ const html = htm.bind(h)
 const state = createState({
     sourceFiles: {},
     filter: [],
+    stages: [],
 })
 
 function SourceRow({slug}) {
@@ -13,13 +14,18 @@ function SourceRow({slug}) {
     return html`
         <tr>
             <td>${slug}</td>
-        </table>
+            ${state.stages.map(stage => html`<td>-</td>`)}
+        </tr>
     `
 }
 
 function SourceTable() {
     return html`
         <table>
+            <tr>
+                <th>Case</th>
+                ${state.stages.map(stage => html`<th>${stage.name}</th>`)}
+            </tr>
             ${state.filter.map(slug => html`<${SourceRow} slug=${slug} />`)}
         </table>
     `
@@ -30,12 +36,16 @@ function Top() {
 }
 
 async function updateSourceFiles() {
-    const r = await fetch("/api/source-files")
-    const json = await r.json()
-    const sourceFiles = Object.fromEntries(json.map(src => [src.slug, src]))
+    const stagesRequest = await fetch("/api/stages")
+    const stagesJson = await stagesRequest.json()
+
+    const sourceFilesRequest = await fetch("/api/source-files")
+    const sourceFilesJson = await sourceFilesRequest.json()
+    const sourceFiles = Object.fromEntries(sourceFilesJson.map(src => [src.slug, src]))
     const filter = Object.keys(sourceFiles)
     state.sourceFiles = immutable(sourceFiles)
     state.filter = immutable(filter)
+    state.stages = immutable(stagesJson)
 }
 
 updateSourceFiles()

@@ -1,8 +1,9 @@
-from ufbx_validation.driver import Context
-from dataclasses import dataclass
+from ufbx_validation.driver import Context, ToolOptions, ToolResult
+from dataclasses import asdict, dataclass
 import json
 import os
 import asyncio
+import shutil
 
 processing = set()
 max_parallel = os.process_cpu_count() or 1
@@ -38,9 +39,52 @@ def get_cases(ctx: Context, options: ProcessOptions):
 
     return [Case(path, slug, json.loads(info)) for path, slug, info in cursor]
 
+def soft_copy(src, dst):
+    if os.path.exists(dst):
+        a = os.stat(src)
+        b = os.stat(dst)
+        if a.st_size == b.st_size and a.st_mtime_ns == b.st_mtime_ns:
+            return
+
+    shutil.copy2(src, dst)
+
+def prepare_case(ctx: Context, case: Case):
+    case_path = os.path.join(ctx.driver.data_path, "cases", case.slug)
+    os.makedirs(case_path, exist_ok=True)
+
+    with os.scandir(case_path) as entries:
+        for entry in entries:
+            if entry.name == "source.fbx":
+                continue
+
+            if entry.is_dir(follow_symlinks=False):
+                shutil.rmtree(entry.path)
+            else:
+                os.remove(entry.path)
+
+    case_source = os.path.join(case_path, "source.fbx")
+    src_phys = ctx.path_to_physical(case.path)
+    soft_copy(src_phys, case_source)
+    return case_path
+
 async def process_case(ctx: Context, case: Case):
+    driver = ctx.driver
+
     try:
         result = {}
+        case_path = await ctx.spawn_thread(prepare_case, case)
+
+        # TODO: Parallel stage execution if it ever becomes relevant
+        for stage in driver.stages.values():
+            try:
+                tool_opts = ToolOptions(case_path=case_path)
+                stage_result = await stage.tool.run(ctx, stage, tool_opts)
+            except Exception as e:
+                stage_result = ToolResult(data={"error": str(e)})
+
+            result[stage.name] = asdict(stage_result)
+            if not stage_result.success:
+                print(f"FAIL: {case.slug}/{stage.name}")
 
         result_json = json.dumps(result)
         with ctx.transaction() as db:
@@ -52,6 +96,7 @@ async def process_case(ctx: Context, case: Case):
                 """,
                 (case.path, result_json)
             )
+        ctx.log_global(case.slug)
     finally:
         processing.remove(case.path)
 

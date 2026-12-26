@@ -1,9 +1,17 @@
+import importlib
 import sqlite3
 import os
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import sys
 import re
+from abc import ABC, abstractmethod
+import shlex
+from dataclasses import dataclass
+
+def create_tool(name: str, config):
+    module = importlib.import_module(f"ufbx_validation.tools.{name}")
+    return module.create_tool(config)
 
 class Dataset:
     name: str
@@ -24,13 +32,37 @@ class Dataset:
             return True
         return False
 
-class Tool:
-    def __init__(self, name: str, config):
+@dataclass
+class ToolOptions:
+    case_path: str
+
+@dataclass
+class ToolResult:
+    stdout: str = ""
+    stderr: str = ""
+    exitcode: int | None = None
+    success: bool = False
+    data: object = None
+
+class Tool(ABC):
+    def __init__(self, config):
         pass
 
+    @abstractmethod
+    async def run(self, ctx: "Context", stage: "Stage", opts: ToolOptions) -> ToolResult:
+        ...
+
 class Stage:
-    def __init__(self, name: str, config):
-        pass
+    name: str
+    tool: Tool
+    config: object
+    steps: list
+
+    def __init__(self, name: str, tool: Tool, config):
+        self.name = name
+        self.tool = tool
+        self.config = config
+        self.steps = config.get("steps", [])
 
 class Task:
     name: str
@@ -59,8 +91,8 @@ class Driver:
         db_path = os.path.join(self.data_path, "ufbx_validation.db")
 
         self.datasets = { k: Dataset(k, v) for k, v in config.get("dataset", {}).items() }
-        self.tools = { k: Tool(k, v) for k, v in config.get("tool", {}).items() }
-        self.stages = { k: Stage(k, v) for k, v in config.get("stage", {}).items() }
+        self.tools = { k: create_tool(k, v) for k, v in config.get("tool", {}).items() }
+        self.stages = { k: Stage(k, self.tools[v["tool"]], v) for k, v in config.get("stage", {}).items() }
         self.db = sqlite3.connect(db_path, autocommit=True)
         self.thread_pool = ThreadPoolExecutor(thread_name_prefix="ufbx_validation")
 
@@ -114,6 +146,26 @@ class Context:
         future = loop.run_in_executor(self.driver.thread_pool, run_thread, ctx, func, *args)
         self.children.append(future)
         return future
+
+    async def spawn_process(self, exe, argv, cwd=None):
+        # Throttle these by tool?
+
+        if self.driver.verbose:
+            cmdline = shlex.join([exe, *argv])
+            print(f"{cwd or ''}$ {cmdline}")
+
+        process = await asyncio.create_subprocess_exec(
+            exe, *argv, cwd=cwd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await process.communicate()
+        return ToolResult(
+            exitcode=process.returncode,
+            stdout=stdout.decode("utf-8", errors="replace"),
+            stderr=stderr.decode("utf-8", errors="replace"),
+            success=process.returncode == 0,
+        )
 
     def query(self, sql: str, params = tuple()) -> sqlite3.Cursor:
         return self.driver.db.execute(sql, params)

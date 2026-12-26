@@ -1,4 +1,8 @@
-from ufbx_validation.tool import Tool
+from ufbx_validation.driver import Tool, Context, Stage
 
 class Maya(Tool):
-    pass
+    async def run(self, ctx: Context, stage: Stage):
+        raise NotImplementedError
+
+def create_tool(config):
+    return Maya(config)
