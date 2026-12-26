@@ -5,6 +5,7 @@ import json
 class Blender(Tool):
     def __init__(self, config):
         self.exe = config["exe"]
+        self.timeout = config.get("timeout", 300)
         self.script_path = os.path.join(os.path.dirname(__file__), "scripts", "script.py")
 
     async def run(self, ctx: Context, stage: Stage, opts: ToolOptions) -> ToolResult:
@@ -21,7 +22,10 @@ class Blender(Tool):
             "--", json.dumps(config),
         ]
 
-        output = await ctx.spawn_process(self.exe, argv, cwd=opts.case_path)
+        output = await ctx.spawn_process(self.exe, argv, cwd=opts.case_path, timeout=self.timeout)
+        if output.timed_out:
+            return output
+
         path = os.path.join(opts.case_path, config["result"])
         try:
             with open(path, encoding="utf-8") as f:

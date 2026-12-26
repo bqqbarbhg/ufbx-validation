@@ -42,6 +42,7 @@ class ToolResult:
     stderr: str = ""
     exitcode: int | None = None
     success: bool = False
+    timed_out: bool = False
     data: object = None
 
 class Tool(ABC):
@@ -147,7 +148,7 @@ class Context:
         self.children.append(future)
         return future
 
-    async def spawn_process(self, exe, argv, cwd=None):
+    async def spawn_process(self, exe, argv, cwd=None, timeout=None):
         # Throttle these by tool?
 
         if self.driver.verbose:
@@ -159,12 +160,24 @@ class Context:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        stdout, stderr = await process.communicate()
+        communication = asyncio.create_task(process.communicate())
+        try:
+            _, pending = await asyncio.wait([communication], timeout=timeout)
+            timed_out = bool(pending)
+        finally:
+            if process.returncode is None:
+                try:
+                    process.kill()
+                except ProcessLookupError:
+                    pass
+            stdout, stderr = await communication
+
         return ToolResult(
             exitcode=process.returncode,
             stdout=stdout.decode("utf-8", errors="replace"),
             stderr=stderr.decode("utf-8", errors="replace"),
-            success=process.returncode == 0,
+            success=not timed_out and process.returncode == 0,
+            timed_out=timed_out,
         )
 
     def query(self, sql: str, params = tuple()) -> sqlite3.Cursor:
