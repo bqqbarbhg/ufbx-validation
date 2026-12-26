@@ -4,6 +4,7 @@ import json
 
 class Maya(Tool):
     def __init__(self, config):
+        super().__init__(config)
         self.exe = config["exe"]
         self.timeout = config.get("timeout", 300)
         self.script_path = os.path.join(os.path.dirname(__file__), "scripts", "script.py")

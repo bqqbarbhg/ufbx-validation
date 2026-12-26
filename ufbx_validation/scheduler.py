@@ -91,7 +91,8 @@ async def process_case(ctx: Context, case: Case):
             os.makedirs(stage_path)
             try:
                 tool_opts = ToolOptions(case_path=case_path, stage_path=stage_path)
-                stage_result = await stage.tool.run(ctx, stage, tool_opts)
+                async with stage.tool.semaphore:
+                    stage_result = await stage.tool.run(ctx, stage, tool_opts)
             except Exception as e:
                 stage_result = ToolResult(data={"error": str(e)})
 

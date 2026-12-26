@@ -46,8 +46,10 @@ class ToolResult:
     data: object = None
 
 class Tool(ABC):
+    semaphore: asyncio.Semaphore
+
     def __init__(self, config):
-        pass
+        self.semaphore = asyncio.Semaphore(config.get("max_parallel", 128))
 
     @abstractmethod
     async def run(self, ctx: "Context", stage: "Stage", opts: ToolOptions) -> ToolResult:
