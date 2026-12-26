@@ -13,7 +13,7 @@ def step_import(step):
     if importer == "ufbx":
         status = bpy.ops.wm.fbx_import(filepath=path)
     elif importer == "python-fbx":
-        status = bpy.ops.import_scene.fbx(filepath=path)
+        status = bpy.ops.import_scene.fbx(filepath=path, use_image_search=False)
     else:
         raise ValueError(f"Unknown importer: {importer}")
 
