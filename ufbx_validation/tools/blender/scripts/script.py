@@ -38,6 +38,26 @@ def step_import(step):
         "actions": len(bpy.data.actions),
     }
 
+def step_export(step):
+    exporter = step["exporter"]
+    path = step["output"]
+
+    start = time.perf_counter()
+
+    if exporter == "ufbx":
+        status = bpy.ops.wm.fbx_export(filepath=path)
+    elif exporter == "python-fbx":
+        status = bpy.ops.export_scene.fbx(filepath=path)
+    else:
+        raise ValueError(f"Unknown exporter: {exporter}")
+
+    duration = time.perf_counter() - start
+
+    if "FINISHED" not in status:
+        raise RuntimeError(f"Export failed: {status}")
+
+    return {"duration": duration, "output": path}
+
 def snapshot_points(scene):
     depsgraph = bpy.context.evaluated_depsgraph_get()
     points = []
@@ -114,6 +134,8 @@ def run_step(step):
     match step["type"]:
         case "import":
             return step_import(step)
+        case "export":
+            return step_export(step)
         case "snapshot":
             return step_snapshot(step)
         case _:

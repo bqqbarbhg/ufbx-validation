@@ -14,7 +14,9 @@ class Blender(Tool):
             step = dict(step)
             if "input" in step and not os.path.isabs(step["input"]):
                 step["input"] = os.path.join(opts.case_path, step["input"])
-            if step["type"] == "snapshot":
+            if step["type"] == "export":
+                step["output"] = os.path.join(opts.case_path, step["output"])
+            elif step["type"] == "snapshot":
                 step.setdefault("output", "snapshot.png")
             steps.append(step)
 
