@@ -5,6 +5,7 @@ import json
 import os
 import asyncio
 import shutil
+import traceback
 
 from PIL import Image
 
@@ -93,8 +94,8 @@ async def process_case(ctx: Context, case: Case):
                 tool_opts = ToolOptions(case_path=case_path, stage_path=stage_path)
                 async with stage.tool.semaphore:
                     stage_result = await stage.tool.run(ctx, stage, tool_opts)
-            except Exception as e:
-                stage_result = ToolResult(data={"error": str(e)})
+            except Exception:
+                stage_result = ToolResult(data={"error": traceback.format_exc()})
 
             snapshot_path = os.path.join(stage_path, "snapshot.png")
             if os.path.isfile(snapshot_path):

@@ -2,6 +2,7 @@ import numpy as np
 from collections import namedtuple
 import colorsys
 import hashlib
+from enum import Enum
 
 # -- Utilities shared for DCC tools
 
@@ -97,3 +98,157 @@ def object_color(name):
 
     hue = hashlib.md5(name.encode("utf-8")).digest()[0] / 255.0
     return colorsys.hsv_to_rgb(hue, 0.4, 0.65)
+
+# Scene intermediate representation for diagnosing issues
+
+IrAxes = namedtuple("IrAxes", "right up front")
+IrSkin = namedtuple("IrSkin", "mesh geometry_to_bone bind_to_world weight_count")
+
+class IrAxis(str, Enum):
+    POSITIVE_X = "+X"
+    POSITIVE_Y = "+Y"
+    POSITIVE_Z = "+Z"
+    NEGATIVE_X = "-X"
+    NEGATIVE_Y = "-Y"
+    NEGATIVE_Z = "-Z"
+
+def vec3_json(vec):
+    return { "x": vec[0], "y": vec[1], "z": vec[2] }
+
+def quat_json(vec):
+    return { "x": vec[0], "y": vec[1], "z": vec[2], "w": vec[3] }
+
+def dict_json(dict):
+    return { k: dict[k].json() for k in sorted(dict.keys()) }
+
+class IrNode:
+    def __init__(self, id, name):
+        self.id = id
+        self.name = name
+        self.parent_id = None
+        self.mesh_id = None
+        self.bone_id = None
+
+    def set_parent(self, node):
+        self.parent_id = node.id
+
+    def set_local_transform(self, translation, rotation, scale):
+        self.translation = translation
+        self.rotation = rotation
+        self.scale = scale
+
+    # Array of 4 3D columns
+    def set_global_matrix(self, matrix):
+        self.world_matrix = matrix
+
+    def set_mesh(self, mesh):
+        self.mesh_id = mesh.id
+
+    def set_bone(self, bone):
+        self.bone_id = bone.id
+
+    def json(self):
+        json = {
+            "name": self.name,
+            "parent": self.parent_id,
+            "local_translation": vec3_json(self.translation),
+            "local_rotation": quat_json(self.rotation),
+            "local_scale": vec3_json(self.scale),
+            "world_matrix": self.world_matrix,
+        }
+
+        if self.mesh_id:
+            json["mesh"] = self.mesh_id
+        if self.bone_id:
+            json["bone"] = self.bone_id
+
+        return json
+
+class IrMesh:
+    # Local bounds
+    def __init__(self, id):
+        self.id = id
+
+    def set_bounds(self, bounds_min, bounds_max):
+        self.bounds_min = bounds_min
+        self.bounds_max = bounds_max
+
+    def json(self):
+        return {
+            "min": vec3_json(self.bounds_min),
+            "max": vec3_json(self.bounds_max),
+        }
+
+class IrBone:
+    def __init__(self, id):
+        self.id = id
+        self.skins = []
+
+    def add_skin(self, mesh, geometry_to_bone, bind_to_world, weight_count):
+        self.skins.append(IrSkin(mesh.id, geometry_to_bone, bind_to_world, weight_count))
+
+    def json(self):
+        return {
+            "skins": [skin._asdict() for skin in self.skins],
+        }
+
+class IrScene:
+    def __init__(self):
+        self.nodes = {}
+        self.meshes = {}
+        self.bones = {}
+
+    def set_coordinates(self, axes, unit_meters):
+        self.axes = axes
+        self.unit_meters = unit_meters
+
+    def add_node(self, name):
+        if not name:
+            name = "node"
+
+        n = 0
+        id = name
+        while id in self.nodes:
+            n += 1
+            id = f"{name}-{n}"
+        node = IrNode(id, name)
+        self.nodes[id] = node
+        return node
+
+    def add_bone(self, name):
+        if not name:
+            name = "bone"
+
+        n = 0
+        id = name
+        while id in self.bones:
+            n += 1
+            id = f"{name}-{n}"
+        bone = IrBone(id)
+        self.bones[id] = bone
+        return bone
+
+    def add_mesh(self, name):
+        if not name:
+            name = "mesh"
+
+        n = 0
+        id = name
+        while id in self.meshes:
+            n += 1
+            id = f"{name}-{n}"
+        mesh = IrMesh(id)
+        self.meshes[id] = mesh
+        return mesh
+
+    def json(self):
+        return {
+            "settings": {
+                "axes": self.axes._asdict(),
+                "unit_meters": self.unit_meters,
+            },
+            "nodes": dict_json(self.nodes),
+            "meshes": dict_json(self.meshes),
+            "bones": dict_json(self.bones),
+        }
+
