@@ -54,6 +54,7 @@ function Top() {
 async function updateSourceFiles() {
     const stagesRequest = await fetch("/api/stages")
     const stagesJson = await stagesRequest.json()
+    const stages = stagesJson.filter(s => !s.hidden)
 
     const sourceFilesRequest = await fetch("/api/source-files")
     const sourceFilesJson = await sourceFilesRequest.json()
@@ -63,7 +64,7 @@ async function updateSourceFiles() {
 
     state.sourceFiles = immutable(sourceFiles)
     state.filter = immutable(filter)
-    state.stages = immutable(stagesJson)
+    state.stages = immutable(stages)
 }
 
 updateSourceFiles()

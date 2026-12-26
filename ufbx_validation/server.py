@@ -20,7 +20,8 @@ def serve_http(driver: Driver, port: int):
     async def stages(request):
         def stage_json(stage: Stage):
             return {
-                "name": stage.name
+                "name": stage.name,
+                "hidden": stage.config.get("hidden", False),
             }
 
         return web.json_response([stage_json(s) for s in driver.stages.values()])
