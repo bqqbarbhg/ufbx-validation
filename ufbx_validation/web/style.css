@@ -2,3 +2,17 @@
 body {
     font-family: sans-serif;
 }
+
+.snapshot {
+    display: block;
+    width: 128px;
+    height: 128px;
+    background-color: #888;
+}
+
+.snapshot-placeholder {
+    display: block;
+    width: 128px;
+    height: 128px;
+    background-color: #333;
+}

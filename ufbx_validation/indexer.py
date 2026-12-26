@@ -89,10 +89,14 @@ async def index_file(ctx: Context, path: str, options: IndexOptions):
             ON CONFLICT(path) DO UPDATE SET
                 mtime = excluded.mtime,
                 size = excluded.size,
-                info = excluded.info
+                info = excluded.info,
+                result = NULL
             """,
             (path, slug, stat.st_mtime_ns, stat.st_size, info_json)
         )
+
+        if prev_slug:
+            db.execute("DELETE FROM source_thumbnail WHERE path = ?1", (path,))
 
 @dataclass
 class IndexDatasetInfo:

@@ -1,9 +1,12 @@
 from ufbx_validation.driver import Context, ToolOptions, ToolResult
 from dataclasses import asdict, dataclass
+from io import BytesIO
 import json
 import os
 import asyncio
 import shutil
+
+from PIL import Image
 
 processing = set()
 max_parallel = os.process_cpu_count() or 1
@@ -67,20 +70,35 @@ def prepare_case(ctx: Context, case: Case):
     soft_copy(src_phys, case_source)
     return case_path
 
+def make_thumbnail(ctx: Context, path):
+    with Image.open(path) as image:
+        image.thumbnail((128, 128), Image.Resampling.LANCZOS)
+        output = BytesIO()
+        image.save(output, format="PNG")
+        return output.getvalue()
+
 async def process_case(ctx: Context, case: Case):
     driver = ctx.driver
 
     try:
         result = {}
+        thumbnails = []
         case_path = await ctx.spawn_thread(prepare_case, case)
 
         # TODO: Parallel stage execution if it ever becomes relevant
         for stage in driver.stages.values():
+            stage_path = os.path.join(case_path, stage.name)
+            os.makedirs(stage_path)
             try:
-                tool_opts = ToolOptions(case_path=case_path)
+                tool_opts = ToolOptions(case_path=case_path, stage_path=stage_path)
                 stage_result = await stage.tool.run(ctx, stage, tool_opts)
             except Exception as e:
                 stage_result = ToolResult(data={"error": str(e)})
+
+            snapshot_path = os.path.join(stage_path, "snapshot.png")
+            if os.path.isfile(snapshot_path):
+                thumbnail = await ctx.spawn_thread(make_thumbnail, snapshot_path)
+                thumbnails.append((case.path, stage.name, thumbnail))
 
             result[stage.name] = asdict(stage_result)
             if not stage_result.success:
@@ -88,6 +106,11 @@ async def process_case(ctx: Context, case: Case):
 
         result_json = json.dumps(result)
         with ctx.transaction() as db:
+            db.execute("DELETE FROM source_thumbnail WHERE path = ?1", (case.path,))
+            db.executemany(
+                "INSERT INTO source_thumbnail (path, stage, thumbnail) VALUES (?1, ?2, ?3)",
+                thumbnails,
+            )
             db.execute(
                 """
                 UPDATE source_file

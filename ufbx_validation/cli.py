@@ -15,8 +15,6 @@ def do_index(driver: Driver, options: IndexOptions=IndexOptions()):
         print(f"  {name}: files={info.file_count}, errors={info.error_count}")
 
 def serve(driver: Driver, args):
-    if not args.no_reindex:
-        do_index(driver)
     serve_http(driver, args.port)
 
 def index(driver: Driver, args):

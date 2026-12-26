@@ -14,7 +14,23 @@ function SourceRow({slug}) {
     return html`
         <tr>
             <td>${slug}</td>
-            ${state.stages.map(stage => html`<td>-</td>`)}
+            ${state.stages.map(stage => {
+                if (!row.snapshots.includes(stage.name)) {
+                    return html`
+                        <td>
+                            <div class="snapshot-placeholder" />
+                        </td>
+                    `
+                }
+                const key = `${slug}/${stage.name}`
+                return html`
+                    <td>
+                        <a href=${"/api/snapshot/" + key}>
+                            <img class="snapshot" src=${"/api/thumbnail/" + key} alt=${slug + " " + stage.name} />
+                        </a>
+                    </td>
+                `
+            })}
         </tr>
     `
 }
@@ -43,6 +59,8 @@ async function updateSourceFiles() {
     const sourceFilesJson = await sourceFilesRequest.json()
     const sourceFiles = Object.fromEntries(sourceFilesJson.map(src => [src.slug, src]))
     const filter = Object.keys(sourceFiles)
+    filter.sort()
+
     state.sourceFiles = immutable(sourceFiles)
     state.filter = immutable(filter)
     state.stages = immutable(stagesJson)

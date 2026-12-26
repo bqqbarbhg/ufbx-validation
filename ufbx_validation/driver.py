@@ -35,11 +35,11 @@ class Dataset:
 @dataclass
 class ToolOptions:
     case_path: str
+    stage_path: str
 
 @dataclass
 class ToolResult:
-    stdout: str = ""
-    stderr: str = ""
+    output: str = ""
     exitcode: int | None = None
     success: bool = False
     timed_out: bool = False
@@ -98,6 +98,7 @@ class Driver:
         self.thread_pool = ThreadPoolExecutor(thread_name_prefix="ufbx_validation")
 
         self.db.execute("PRAGMA journal_mode=WAL;")
+        self.db.execute("PRAGMA foreign_keys=ON;")
         self.db.autocommit = False
 
     def spawn(self, func, *args, name=""):
@@ -148,7 +149,7 @@ class Context:
         self.children.append(future)
         return future
 
-    async def spawn_process(self, exe, argv, cwd=None, timeout=None):
+    async def spawn_process(self, exe, argv, cwd=None, timeout=None, log_path=None):
         # Throttle these by tool?
 
         if self.driver.verbose:
@@ -158,7 +159,7 @@ class Context:
         process = await asyncio.create_subprocess_exec(
             exe, *argv, cwd=cwd,
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
         )
         communication = asyncio.create_task(process.communicate())
         try:
@@ -170,12 +171,16 @@ class Context:
                     process.kill()
                 except ProcessLookupError:
                     pass
-            stdout, stderr = await communication
+            output, _ = await communication
+
+        if log_path is not None:
+            with open(log_path, "wb") as log:
+                log.write(output)
+            output = b""
 
         return ToolResult(
             exitcode=process.returncode,
-            stdout=stdout.decode("utf-8", errors="replace"),
-            stderr=stderr.decode("utf-8", errors="replace"),
+            output=output.decode("utf-8", errors="replace"),
             success=not timed_out and process.returncode == 0,
             timed_out=timed_out,
         )

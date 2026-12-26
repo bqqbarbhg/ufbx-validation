@@ -9,9 +9,18 @@ class Blender(Tool):
         self.script_path = os.path.join(os.path.dirname(__file__), "scripts", "script.py")
 
     async def run(self, ctx: Context, stage: Stage, opts: ToolOptions) -> ToolResult:
+        steps = []
+        for step in stage.steps:
+            step = dict(step)
+            if "input" in step and not os.path.isabs(step["input"]):
+                step["input"] = os.path.join(opts.case_path, step["input"])
+            if step["type"] == "snapshot":
+                step.setdefault("output", "snapshot.png")
+            steps.append(step)
+
         config = {
-            "steps": stage.steps,
-            "result": f"{stage.name}.json",
+            "steps": steps,
+            "result": "result.json",
         }
 
         argv = [
@@ -22,11 +31,18 @@ class Blender(Tool):
             "--", json.dumps(config),
         ]
 
-        output = await ctx.spawn_process(self.exe, argv, cwd=opts.case_path, timeout=self.timeout)
+        output = await ctx.spawn_process(
+            self.exe,
+            argv,
+            cwd=opts.stage_path,
+            timeout=self.timeout,
+            log_path=os.path.join(opts.stage_path, "log.txt"),
+        )
+
         if output.timed_out:
             return output
 
-        path = os.path.join(opts.case_path, config["result"])
+        path = os.path.join(opts.stage_path, config["result"])
         try:
             with open(path, encoding="utf-8") as f:
                 output.data = json.load(f)
