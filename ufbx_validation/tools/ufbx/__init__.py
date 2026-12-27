@@ -96,6 +96,10 @@ def scene_to_ir(scene: ufbx.Scene) -> dcc.IrScene:
                 ir_bone = ir_bones[cluster.bone_node.bone]
                 ir_bone.add_skin(ir_mesh, cluster.geometry_to_bone, cluster.bind_to_world, cluster.num_weights)
 
+    for stack in scene.anim_stacks:
+        ir_take = ir_scene.add_take(stack.name)
+        ir_take.set_time_range(stack.time_begin, stack.time_end)
+
     return ir_scene
 
 def ufbx_worker(ctx: Context, stage: Stage, opts: ToolOptions):

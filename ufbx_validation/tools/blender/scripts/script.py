@@ -222,6 +222,12 @@ def scene_to_ir(scene):
                 geometry_to_bone = bind.inverted_safe() @ obj.matrix_world
                 ir_bone.add_skin(ir_mesh, matrix_to_ir(geometry_to_bone), matrix_to_ir(bind), counts[group.index])
 
+    seconds_per_frame = scene.render.fps_base / scene.render.fps
+    for action in bpy.data.actions:
+        ir_take = ir_scene.add_take(action.name)
+        begin, end = action.frame_range
+        ir_take.set_time_range(begin * seconds_per_frame, end * seconds_per_frame)
+
     return ir_scene
 
 def step_dump(step):

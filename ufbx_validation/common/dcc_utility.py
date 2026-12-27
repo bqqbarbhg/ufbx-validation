@@ -192,11 +192,28 @@ class IrBone:
             "skins": [skin._asdict() for skin in self.skins],
         }
 
+class IrTake:
+    def __init__(self, id, name):
+        self.id = id
+        self.name = name
+
+    def set_time_range(self, time_begin, time_end):
+        self.time_begin = time_begin
+        self.time_end = time_end
+
+    def json(self):
+        return {
+            "name": self.name,
+            "time_begin": self.time_begin,
+            "time_end": self.time_end,
+        }
+
 class IrScene:
     def __init__(self):
         self.nodes = {}
         self.meshes = {}
         self.bones = {}
+        self.takes = {}
 
     def set_coordinates(self, axes, unit_meters):
         self.axes = axes
@@ -241,6 +258,19 @@ class IrScene:
         self.meshes[id] = mesh
         return mesh
 
+    def add_take(self, name):
+        if not name:
+            name = "take"
+
+        n = 0
+        id = name
+        while id in self.takes:
+            n += 1
+            id = f"{name}-{n}"
+        take = IrTake(id, name)
+        self.takes[id] = take
+        return take
+
     def json(self):
         return {
             "settings": {
@@ -250,5 +280,6 @@ class IrScene:
             "nodes": dict_json(self.nodes),
             "meshes": dict_json(self.meshes),
             "bones": dict_json(self.bones),
+            "takes": dict_json(self.takes),
         }
 
