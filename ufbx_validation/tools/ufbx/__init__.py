@@ -52,7 +52,10 @@ def scene_to_ir(scene: ufbx.Scene) -> dcc.IrScene:
             max_z = max(max_z, vertex.z)
 
         ir_mesh = ir_scene.add_mesh(attrib_name(mesh))
-        ir_mesh.set_bounds((min_x, min_y, min_z), (max_x, max_y, max_z))
+        if mesh.vertices:
+            ir_mesh.set_bounds((min_x, min_y, min_z), (max_x, max_y, max_z))
+        else:
+            ir_mesh.set_bounds((0, 0, 0), (0, 0, 0))
 
         ir_meshes[mesh] = ir_mesh
 

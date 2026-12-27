@@ -5,7 +5,7 @@ import os
 import sys
 import time
 import traceback
-from mathutils import Vector
+from mathutils import Quaternion, Vector
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.normpath(os.path.join(script_dir, "..", "..", "..", "common")))
@@ -130,8 +130,112 @@ def step_snapshot(step):
     bpy.data.cameras.remove(camera_data)
     return {"output": step["output"]}
 
+def matrix_to_ir(matrix):
+    return [
+        matrix.col[0][:3],
+        matrix.col[1][:3],
+        matrix.col[2][:3],
+        matrix.col[3][:3],
+    ]
+
+def rotation_to_ir(obj):
+    if obj.rotation_mode == "QUATERNION":
+        rotation = obj.rotation_quaternion
+    elif obj.rotation_mode == "AXIS_ANGLE":
+        angle, x, y, z = obj.rotation_axis_angle
+        rotation = Quaternion((x, y, z), angle)
+    else:
+        rotation = obj.rotation_euler.to_quaternion()
+    return (rotation.x, rotation.y, rotation.z, rotation.w)
+
+def scene_to_ir(scene):
+    ir_scene = dcc_utility.IrScene()
+    ir_scene.set_coordinates(dcc_utility.IrAxes("+X", "+Z", "-Y"), scene.unit_settings.scale_length)
+    ir_nodes = {obj: ir_scene.add_node(obj.name) for obj in scene.objects}
+    ir_bone_nodes = {}
+    ir_bones = {}
+    ir_meshes = {}
+
+    for obj in scene.objects:
+        if obj.type != "ARMATURE":
+            continue
+        for pose in obj.pose.bones:
+            key = (obj, pose.name)
+            ir_bone_nodes[key] = ir_scene.add_node(pose.name)
+            ir_bones[key] = ir_scene.add_bone(pose.name)
+            ir_bone_nodes[key].set_bone(ir_bones[key])
+
+        for pose in obj.pose.bones:
+            ir_node = ir_bone_nodes[obj, pose.name]
+            if pose.parent:
+                ir_node.set_parent(ir_bone_nodes[obj, pose.parent.name])
+            else:
+                ir_node.set_parent(ir_nodes[obj])
+            ir_node.set_local_transform(pose.location, rotation_to_ir(pose), pose.scale)
+            ir_node.set_global_matrix(matrix_to_ir(obj.matrix_world @ pose.matrix))
+
+    for obj, ir_node in ir_nodes.items():
+        key = (obj.parent, obj.parent_bone)
+        if obj.parent_type == "BONE" and key in ir_bone_nodes:
+            ir_node.set_parent(ir_bone_nodes[key])
+        elif obj.parent in ir_nodes:
+            ir_node.set_parent(ir_nodes[obj.parent])
+        ir_node.set_local_transform(obj.location, rotation_to_ir(obj), obj.scale)
+        ir_node.set_global_matrix(matrix_to_ir(obj.matrix_world))
+
+        if obj.type != "MESH":
+            continue
+        if obj.data not in ir_meshes:
+            ir_mesh = ir_scene.add_mesh(obj.data.name)
+            ir_meshes[obj.data] = ir_mesh
+            vertices = obj.data.vertices
+            if vertices:
+                points = np.empty((len(vertices), 3), dtype=np.float32)
+                vertices.foreach_get("co", points.ravel())
+                ir_mesh.set_bounds(points.min(axis=0).tolist(), points.max(axis=0).tolist())
+            else:
+                ir_mesh.set_bounds((0, 0, 0), (0, 0, 0))
+        ir_mesh = ir_meshes[obj.data]
+        ir_node.set_mesh(ir_mesh)
+
+        for modifier in obj.modifiers:
+            if modifier.type != "ARMATURE" or not modifier.use_vertex_groups:
+                continue
+            armature = modifier.object
+            if not armature:
+                continue
+            counts = [0] * len(obj.vertex_groups)
+            for vertex in obj.data.vertices:
+                for group in vertex.groups:
+                    if group.weight != 0:
+                        counts[group.group] += 1
+
+            for group in obj.vertex_groups:
+                ir_bone = ir_bones.get((armature, group.name))
+                if not ir_bone:
+                    continue
+                rest = armature.data.bones[group.name]
+                if not rest.use_deform:
+                    continue
+                # Blender does not store explicit bind pose data
+                bind = armature.matrix_world @ rest.matrix_local
+                geometry_to_bone = bind.inverted_safe() @ obj.matrix_world
+                ir_bone.add_skin(ir_mesh, matrix_to_ir(geometry_to_bone), matrix_to_ir(bind), counts[group.index])
+
+    return ir_scene
+
+def step_dump(step):
+    bpy.context.view_layer.update()
+    ir_scene = scene_to_ir(bpy.context.scene)
+    path = step["output"]
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(ir_scene.json(), f, indent=2)
+    return {"output": path}
+
 def run_step(step):
     match step["type"]:
+        case "dump":
+            return step_dump(step)
         case "import":
             return step_import(step)
         case "export":
